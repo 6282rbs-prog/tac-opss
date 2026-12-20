@@ -1,0 +1,1813 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>TAC-OPS // 전술 작전 단말기</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --accent: #10b981;
+      --accent-rgb: 16, 185, 129;
+      --accent-secondary: #34d399;
+      --danger: #ef4444;
+      --bg-base: #05080d;
+      --panel-bg: #0c121b;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Noto Sans KR', sans-serif;
+      background-color: var(--bg-base);
+      color: #e2e8f0;
+      background-image:
+        linear-gradient(rgba(var(--accent-rgb), 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(var(--accent-rgb), 0.04) 1px, transparent 1px);
+      background-size: 26px 26px;
+      margin: 0;
+      overflow-x: hidden;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .accent-text { color: var(--accent); }
+    .accent-bg { background-color: var(--accent); }
+    .accent-border { border-color: var(--accent); }
+
+    .hud-panel {
+      background: rgba(12, 18, 27, 0.92);
+      border: 1px solid rgba(var(--accent-rgb), 0.28);
+      box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.06), inset 0 0 14px rgba(var(--accent-rgb), 0.03);
+    }
+
+    .ptt-hold {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      transition: transform 0.1s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    }
+
+    .ptt-hold.active-tx {
+      transform: scale(0.97);
+      background-color: rgba(var(--accent-rgb), 0.28) !important;
+      box-shadow: 0 0 26px rgba(var(--accent-rgb), 0.7), inset 0 0 12px rgba(var(--accent-rgb), 0.5);
+    }
+
+    @keyframes redAlertFlash {
+      0%, 100% { box-shadow: inset 0 0 0 0 rgba(239, 68, 68, 0); }
+      50% { box-shadow: inset 0 0 60px 16px rgba(239, 68, 68, 0.85); }
+    }
+    .red-alert-screen {
+      animation: redAlertFlash 0.5s ease-in-out infinite;
+    }
+
+    @keyframes missionPulse {
+      0%, 100% { border-color: rgba(var(--accent-rgb), 0.4); }
+      50% { border-color: #f59e0b; box-shadow: 0 0 18px rgba(245, 158, 11, 0.5); }
+    }
+    .mission-flash {
+      animation: missionPulse 0.7s ease-in-out 5;
+    }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+    ::-webkit-scrollbar-thumb { background: rgba(var(--accent-rgb), 0.35); border-radius: 999px; }
+
+    /* QR Code container white padding */
+    #gm-qrcode img, #gm-qrcode canvas {
+      margin: 0 auto;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- 1. 입장 화면 (모드 선택 + iPad 오디오 잠금 해제)                          -->
+  <!-- ===================================================================== -->
+  <div id="view-entry" class="flex-1 flex flex-col items-center justify-center p-4 sm:p-6">
+    <div class="w-full max-w-4xl">
+      <!-- 타이틀 헤더 -->
+      <div class="text-center mb-6 sm:mb-8">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 border border-slate-700 text-xs font-mono-tech accent-text mb-3">
+          <span class="w-2 h-2 rounded-full accent-bg animate-pulse"></span>
+          P2P WEBRTC TACTICAL NETWORK // v2.0
+        </div>
+        <h1 class="font-mono-tech text-3xl sm:text-5xl font-extrabold tracking-tight text-white">
+          TAC-OPS <span class="accent-text">//</span> 전술 작전 단말기
+        </h1>
+        <p class="text-xs sm:text-sm text-slate-400 mt-2">
+          노트북(진행자 통제실)과 아이패드·스마트폰(참가자 단말기)을 4자리 방 코드로 실시간 연결합니다.
+        </p>
+      </div>
+
+      <!-- 2개 역할 선택 카드 -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <!-- 카드 1: 진행자 통제실 (노트북) -->
+        <div class="hud-panel rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-bold">HOST · 노트북 권장</span>
+              <span class="text-2xl">🎛️</span>
+            </div>
+            <h2 class="text-xl font-black text-white">진행자 통제실 (GM)</h2>
+            <p class="text-xs text-slate-400 mt-1 leading-relaxed">
+              작전 방을 개설하고 QR코드를 생성합니다. 테마 전환, 레이더 핑, 긴급 지령 발송, 사진 승인 및 본부 전체 무전을 통제합니다.
+            </p>
+
+            <div class="mt-4 bg-slate-950/80 rounded-2xl p-3.5 border border-slate-800">
+              <label class="block text-[11px] font-mono-tech text-slate-400 mb-1.5">방 코드 (4자리 숫자 · 수정 가능)</label>
+              <div class="flex gap-2">
+                <input id="entry-gm-room" type="text" maxlength="4" inputmode="numeric"
+                  class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-center font-mono-tech text-2xl font-extrabold tracking-[0.35em] accent-text focus:outline-none focus:border-emerald-400" />
+                <button onclick="regenerateRoomCode()" title="새 방 코드 생성" class="px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm font-bold text-white">
+                  🔄
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <button onclick="startAsGM()" class="w-full py-3.5 rounded-2xl accent-bg text-slate-950 font-black text-sm sm:text-base shadow-lg hover:opacity-90 active:scale-[0.98] transition">
+            🚀 통제실 개설 및 통신 시작
+          </button>
+        </div>
+
+        <!-- 카드 2: 참가자 단말기 (아이패드/폰) -->
+        <div class="hud-panel rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <span class="px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/40 text-sky-300 text-xs font-bold">AGENT · 아이패드/스마트폰</span>
+              <span class="text-2xl">📱</span>
+            </div>
+            <h2 class="text-xl font-black text-white">참가자 단말기 (HUD)</h2>
+            <p class="text-xs text-slate-400 mt-1 leading-relaxed">
+              통제실의 4자리 방 코드를 입력하거나 QR을 스캔해 입장합니다. 레이더, PTT 음성 무전기, 지령 인증을 한 화면에서 조작합니다.
+            </p>
+
+            <div class="mt-4 space-y-2.5 bg-slate-950/80 rounded-2xl p-3.5 border border-slate-800">
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[10px] font-mono-tech text-slate-400 mb-1">방 코드 (4자리)</label>
+                  <input id="entry-agent-room" type="text" maxlength="4" inputmode="numeric" placeholder="0000"
+                    class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-center font-mono-tech text-lg font-extrabold tracking-[0.25em] text-white focus:outline-none focus:border-sky-400" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-mono-tech text-slate-400 mb-1">소속 팀</label>
+                  <select id="entry-agent-team" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2.5 text-xs font-bold text-white focus:outline-none">
+                    <option value="ALPHA">ALPHA 팀</option>
+                    <option value="BRAVO">BRAVO 팀</option>
+                    <option value="CHARLIE">CHARLIE 팀</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label class="block text-[10px] font-mono-tech text-slate-400 mb-1">요원 콜사인 (이름)</label>
+                <input id="entry-agent-callsign" type="text" maxlength="12" value="요원-01"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm font-bold text-white focus:outline-none focus:border-sky-400" />
+              </div>
+            </div>
+          </div>
+
+          <button onclick="startAsAgent()" class="w-full py-3.5 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-sm sm:text-base shadow-lg active:scale-[0.98] transition">
+            📡 작전 투입 · 통신 연결
+          </button>
+        </div>
+      </div>
+
+      <!-- 하단 안내 -->
+      <div class="mt-5 text-center text-[11px] text-slate-400 bg-slate-900/60 border border-slate-800 rounded-2xl px-4 py-2.5">
+        💡 <strong class="text-slate-200">iPad / Safari 안내:</strong> 위 입장 버튼을 누르면 오디오 잠금이 자동 해제되어, 이후 원격 사이렌·레이더·무전 음성이 즉시 재생됩니다.
+        <span class="block sm:inline sm:ml-2 text-slate-500">(같은 기기에서 테스트하려면 새 탭을 하나 더 열어 각각 통제실/단말기로 입장하세요.)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 2. 진행자 통제실 (GM CONTROL ROOM - 3열 데스크톱 대시보드)               -->
+  <!-- ===================================================================== -->
+  <div id="view-gm" class="hidden flex-1 flex-col min-h-screen">
+    <!-- 상단 바 -->
+    <header class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur-md border-b border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-3">
+        <span class="font-mono-tech font-extrabold text-sm sm:text-base text-white">TAC-OPS <span class="accent-text">// GM CONTROL</span></span>
+        <span id="gm-conn-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">초기화 중...</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="font-mono-tech text-xs text-slate-400">ROOM: <strong id="gm-header-room" class="accent-text text-sm">----</strong></span>
+        <button onclick="toggleSound()" id="gm-sound-btn" class="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs">🔊</button>
+        <button onclick="location.reload()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-300">나가기</button>
+      </div>
+    </header>
+
+    <!-- 3열 메인 그리드 -->
+    <main class="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+      <!-- [좌측 열 3 cols] 방 QR, 테마, 타이머, 접속 요원, 팀 점수판 -->
+      <div class="lg:col-span-3 flex flex-col gap-3.5">
+        <!-- 방 코드 & QR -->
+        <div class="hud-panel rounded-2xl p-3.5 text-center">
+          <div class="text-[10px] font-mono-tech text-slate-400">아이패드 카메라로 스캔하여 즉시 입장</div>
+          <div id="gm-room-big" class="font-mono-tech text-3xl font-extrabold tracking-[0.25em] accent-text my-1">----</div>
+          <div id="gm-qrcode" class="bg-white p-2 rounded-xl inline-block my-1.5"></div>
+          <div class="flex justify-center mt-1">
+            <button onclick="copyJoinLink()" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-200">
+              🔗 입장 링크 복사
+            </button>
+          </div>
+        </div>
+
+        <!-- 테마 전환기 -->
+        <div class="hud-panel rounded-2xl p-3.5">
+          <div class="text-xs font-bold text-white mb-2">🎨 테마 엔진 (전 단말기 즉시 동기화)</div>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button onclick="gmChangeTheme('spy')" class="py-2 rounded-xl text-xs font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30">첩보전</button>
+            <button onclick="gmChangeTheme('zombie')" class="py-2 rounded-xl text-xs font-bold bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/30">좀비생존</button>
+            <button onclick="gmChangeTheme('treasure')" class="py-2 rounded-xl text-xs font-bold bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/30">보물쟁탈</button>
+          </div>
+        </div>
+
+        <!-- 글로벌 게임 타이머 -->
+        <div class="hud-panel rounded-2xl p-3.5">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-white">⏱️ 작전 타이머</span>
+            <span id="gm-timer-display" class="font-mono-tech text-xl font-extrabold accent-text">30:00</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button onclick="gmTimerControl('start')" class="py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">▶ 시작</button>
+            <button onclick="gmTimerControl('pause')" class="py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold">⏸ 정지</button>
+            <button onclick="gmTimerControl('reset')" class="py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold">↺ 리셋</button>
+          </div>
+        </div>
+
+        <!-- 팀별 점수판 -->
+        <div class="hud-panel rounded-2xl p-3.5">
+          <div class="text-xs font-bold text-white mb-2">🏆 실시간 팀 점수판</div>
+          <div id="gm-scoreboard" class="space-y-2">
+            <!-- JS 렌더링 -->
+          </div>
+        </div>
+
+        <!-- 접속 중인 단말기 목록 -->
+        <div class="hud-panel rounded-2xl p-3.5">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-white">📡 접속 단말기</span>
+            <span id="gm-agent-count" class="text-[11px] font-mono-tech accent-text">0대 연결됨</span>
+          </div>
+          <div id="gm-agents-list" class="space-y-1.5 max-h-36 overflow-y-auto text-xs">
+            <div class="text-slate-500 text-center py-3">대기 중... 아이패드에서 입장하세요.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- [중앙 열 5 cols] 지령 발송기 + 사진 인증 승인함 + 실시간 활동 로그 -->
+      <div class="lg:col-span-5 flex flex-col gap-3.5">
+        <!-- 긴급 지령 발송기 -->
+        <div class="hud-panel rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-2.5">
+            <h3 class="text-sm font-black text-white">🚨 긴급 지령 발송기</h3>
+            <select id="gm-mission-target" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold text-white">
+              <option value="ALL">전체 팀 대상</option>
+              <option value="ALPHA">ALPHA 팀 전용</option>
+              <option value="BRAVO">BRAVO 팀 전용</option>
+              <option value="CHARLIE">CHARLIE 팀 전용</option>
+            </select>
+          </div>
+
+          <!-- 테마별 원클릭 프리셋 -->
+          <div id="gm-preset-list" class="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3"></div>
+
+          <!-- 커스텀 지령 작성 -->
+          <div class="bg-slate-950/75 rounded-xl p-3 border border-slate-800 space-y-2">
+            <input id="gm-m-title" type="text" placeholder="지령 제목 (예: 2층 복도 기밀 단말기 해킹)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none" />
+            <input id="gm-m-desc" type="text" placeholder="지령 설명 (예: 암호를 입력하거나 현장 인증샷을 전송하세요)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none" />
+            <div class="grid grid-cols-3 gap-2">
+              <div>
+                <label class="text-[10px] text-slate-400 font-mono-tech">제한(초)</label>
+                <input id="gm-m-sec" type="number" value="180" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono-tech text-white" />
+              </div>
+              <div>
+                <label class="text-[10px] text-slate-400 font-mono-tech">정답 PIN</label>
+                <input id="gm-m-pin" type="text" maxlength="4" value="1234" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono-tech text-white" />
+              </div>
+              <div>
+                <label class="text-[10px] text-slate-400 font-mono-tech">보상 점수</label>
+                <input id="gm-m-pts" type="number" value="100" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono-tech text-white" />
+              </div>
+            </div>
+            <button onclick="gmSendCustomMission()" class="w-full py-2.5 rounded-xl accent-bg text-slate-950 font-black text-xs hover:opacity-90 transition">
+              🚨 긴급 지령 발송
+            </button>
+          </div>
+        </div>
+
+        <!-- 사진/미션 인증 승인함 -->
+        <div class="hud-panel rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-2.5">
+            <h3 class="text-sm font-black text-white">🖼️ 인증 승인함 (사진 · 체크인)</h3>
+            <span id="gm-proof-count" class="text-[11px] font-mono-tech px-2 py-0.5 rounded bg-slate-800 text-slate-300">대기 0건</span>
+          </div>
+          <div id="gm-proof-list" class="space-y-2.5 max-h-60 overflow-y-auto">
+            <div class="text-xs text-slate-500 text-center py-5 bg-slate-950/50 rounded-xl border border-dashed border-slate-800">
+              참가자가 보낸 사진 인증이나 체크인 요청이 여기에 표시됩니다.
+            </div>
+          </div>
+        </div>
+
+        <!-- 실시간 작전 로그 -->
+        <div class="hud-panel rounded-2xl p-4">
+          <h3 class="text-xs font-bold text-slate-300 mb-2">📜 실시간 작전 로그</h3>
+          <div id="gm-activity-log" class="bg-slate-950/90 rounded-xl p-2.5 h-36 overflow-y-auto font-mono-tech text-[11px] space-y-1 border border-slate-800">
+            <div class="text-slate-500">[SYS] 통제실 로그 시스템 가동됨.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- [우측 열 4 cols] 레이더 통제 패널 + 본부 무전기 -->
+      <div class="lg:col-span-4 flex flex-col gap-3.5">
+        <!-- 레이더 통제 패널 -->
+        <div class="hud-panel rounded-2xl p-4 flex flex-col gap-2.5">
+          <h3 class="text-sm font-black text-white">📡 레이더 통제 패널</h3>
+          <div class="text-[11px] text-slate-400">구역을 클릭하면 모든 단말기 레이더에 [신호 포착!] 핑이 표시됩니다.</div>
+          <div id="gm-zone-buttons" class="grid grid-cols-2 gap-1.5">
+            <!-- JS로 5개 구역 버튼 생성 -->
+          </div>
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button onclick="gmTriggerRedAlert()" class="py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black shadow-lg transition">
+              ⚠️ 적 근접 경보 (5초)
+            </button>
+            <button onclick="gmResetScanCooldown()" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border accent-border accent-text text-xs font-bold transition">
+              🔄 스캔 쿨타임 초기화
+            </button>
+          </div>
+        </div>
+
+        <!-- 본부 무전기 (PTT + 텍스트 공지 + 수신 음성 재생) -->
+        <div class="hud-panel rounded-2xl p-4 flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-black text-white">🎙️ 본부 무전기 (HQ COMMS)</h3>
+            <div id="gm-wave-bars" class="flex items-center gap-0.5 h-5"></div>
+          </div>
+
+          <!-- 본부 PTT 버튼 -->
+          <button id="gm-ptt-btn" class="ptt-hold w-full py-4 rounded-2xl border-2 border-red-500 bg-red-950/40 hover:bg-red-950/60 text-white font-black text-sm flex items-center justify-center gap-2 shadow-lg">
+            <span class="text-xl">🎙️</span>
+            <span id="gm-ptt-label">꾹 눌러서 본부 전체 무전 (최대 6초)</span>
+          </button>
+
+          <!-- 텍스트 긴급 무전 -->
+          <div class="flex gap-1.5">
+            <input id="gm-text-radio" type="text" placeholder="텍스트 긴급 무전 입력..." class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none" />
+            <button onclick="gmSendTextBroadcast()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white">발신</button>
+          </div>
+
+          <!-- 수신 무전 기록 & 다시 듣기 -->
+          <div>
+            <div class="text-[11px] font-bold text-slate-400 mb-1.5">수신된 무전 / 퀵 시그널</div>
+            <div id="gm-radio-inbox" class="bg-slate-950/90 rounded-xl p-2.5 h-44 overflow-y-auto space-y-1.5 border border-slate-800 text-xs">
+              <div class="text-slate-500 text-center py-4">수신된 무전이 없습니다.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 3. 참가자 단말기 (AGENT HUD - 아이패드/모바일 원스크린 최적화)             -->
+  <!-- ===================================================================== -->
+  <div id="view-agent" class="hidden flex-1 flex-col min-h-screen max-w-2xl w-full mx-auto p-2.5 sm:p-4 gap-2.5">
+    <!-- 상단 바 -->
+    <div class="hud-panel rounded-2xl px-3 py-2 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="agent-conn-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span id="agent-team-badge" class="text-[10px] font-mono-tech font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 accent-text">ALPHA</span>
+            <span id="agent-callsign-label" class="text-xs sm:text-sm font-black text-white truncate">요원-01</span>
+          </div>
+          <div id="agent-conn-text" class="text-[10px] text-slate-400 font-mono-tech">연결 중...</div>
+        </div>
+      </div>
+
+      <div class="text-center">
+        <div class="text-[9px] font-mono-tech text-slate-400">TIMER</div>
+        <div id="agent-timer" class="font-mono-tech text-base sm:text-lg font-extrabold accent-text leading-none">30:00</div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <div class="text-right">
+          <div class="text-[9px] font-mono-tech text-slate-400">TEAM PT</div>
+          <div id="agent-score" class="font-mono-tech text-sm sm:text-base font-extrabold text-white leading-none">0</div>
+        </div>
+        <button onclick="toggleSound()" id="agent-sound-btn" class="w-8 h-8 rounded-xl bg-slate-800 border border-slate-700 text-sm flex items-center justify-center">🔊</button>
+      </div>
+    </div>
+
+    <!-- 현재 지령 스트립 (클릭 시 인증 모달 오픈) -->
+    <div id="agent-mission-strip" onclick="openVerifyModal()" class="hud-panel rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-900 transition">
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-1.5">
+          <span class="text-[10px] font-mono-tech font-bold accent-text" id="agent-mission-label">기밀 지령</span>
+          <span id="agent-mission-timer" class="text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-bold">대기중</span>
+        </div>
+        <div id="agent-mission-title" class="text-xs sm:text-sm font-bold text-white truncate mt-0.5">본부 지령 대기 중...</div>
+      </div>
+      <button class="shrink-0 px-3 py-1.5 rounded-xl accent-bg text-slate-950 font-black text-xs">✅ 인증하기</button>
+    </div>
+
+    <!-- 중앙 대형 원형 레이더 -->
+    <div class="hud-panel rounded-2xl p-3 flex-1 flex flex-col items-center justify-between gap-2 min-h-[260px]">
+      <div class="w-full flex items-center justify-between text-[11px]">
+        <span id="agent-radar-mode-badge" class="font-mono-tech font-bold accent-text">실내 구역 핑 모드</span>
+        <span id="agent-radar-intel" class="text-slate-300 font-bold truncate max-w-[60%]">신호 대기 중</span>
+      </div>
+
+      <div class="relative w-full max-w-[250px] sm:max-w-[290px] aspect-square flex items-center justify-center">
+        <canvas id="agent-radar-canvas" class="w-full h-full block"></canvas>
+        <div id="agent-red-alert-badge" class="hidden absolute bottom-2 left-1/2 -translate-x-1/2 bg-red-600 text-white text-xs font-black px-3 py-1 rounded-full shadow-lg animate-bounce whitespace-nowrap">
+          ⚠️ <span id="agent-enemy-term">적 요원</span> 근접 경보!
+        </div>
+      </div>
+
+      <!-- 레이더 컨트롤: 스캔 버튼(쿨타임 바 포함) + 내 위치 보고 -->
+      <div class="w-full grid grid-cols-12 gap-2 items-center">
+        <div class="col-span-6">
+          <button id="agent-scan-btn" onclick="agentStartScan()" class="w-full py-2.5 rounded-xl accent-bg text-slate-950 font-black text-xs transition relative overflow-hidden">
+            <span id="agent-scan-text">📡 스캔 시작</span>
+            <div id="agent-scan-bar" class="absolute bottom-0 left-0 h-1 bg-white/80 transition-all duration-200" style="width: 0%"></div>
+          </button>
+        </div>
+        <div class="col-span-6 flex gap-1">
+          <select id="agent-zone-report-select" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-[11px] font-bold text-white">
+            <!-- JS 생성 -->
+          </select>
+          <button onclick="agentReportZone()" class="shrink-0 px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white" title="내 위치 보고">📍</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 하단 무전기 + 퀵 시그널 -->
+    <div class="hud-panel rounded-2xl p-3 flex flex-col gap-2">
+      <div class="flex items-center justify-between gap-2">
+        <div id="agent-last-comms" class="text-[11px] font-mono-tech text-slate-300 truncate flex-1">[SYS] 무전 채널 대기 중...</div>
+        <div id="agent-wave-bars" class="flex items-center gap-0.5 h-4 shrink-0"></div>
+      </div>
+
+      <!-- 대형 PTT 버튼 -->
+      <button id="agent-ptt-btn" class="ptt-hold w-full py-3.5 sm:py-4 rounded-2xl border-2 accent-border bg-slate-900 text-white font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-lg">
+        <span class="text-xl">🎙️</span>
+        <span id="agent-ptt-label">꾹 눌러서 무전 (최대 6초)</span>
+      </button>
+
+      <!-- 원터치 퀵 시그널 4개 -->
+      <div class="grid grid-cols-4 gap-1.5">
+        <button onclick="agentSendQuick('적 발견!')" class="py-2 rounded-xl bg-red-950/70 border border-red-500/40 text-red-200 text-[11px] font-bold active:scale-95">🚨 적 발견</button>
+        <button onclick="agentSendQuick('지원 요청')" class="py-2 rounded-xl bg-amber-950/70 border border-amber-500/40 text-amber-200 text-[11px] font-bold active:scale-95">🆘 지원요청</button>
+        <button onclick="agentSendQuick('미션 완료')" class="py-2 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-200 text-[11px] font-bold active:scale-95">🎯 미션완료</button>
+        <button onclick="agentSendQuick('긴급 집결')" class="py-2 rounded-xl bg-sky-950/70 border border-sky-500/40 text-sky-200 text-[11px] font-bold active:scale-95">📍 긴급집결</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 4. 참가자 지령 인증 모달 (암호 / 구역 체크인 / 사진 인증)                  -->
+  <!-- ===================================================================== -->
+  <div id="verify-modal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="hud-panel w-full max-w-md rounded-3xl p-4 sm:p-5 flex flex-col gap-3">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+        <div>
+          <h3 class="text-base font-black text-white">🔐 지령 확인 및 인증</h3>
+          <p id="modal-mission-title" class="text-xs accent-text font-bold mt-0.5"></p>
+        </div>
+        <button onclick="closeVerifyModal()" class="w-8 h-8 rounded-lg bg-slate-800 text-slate-300 font-bold">✕</button>
+      </div>
+
+      <p id="modal-mission-desc" class="text-xs text-slate-300 bg-slate-900/80 p-2.5 rounded-xl border border-slate-800 leading-relaxed"></p>
+
+      <!-- 3개 탭 -->
+      <div class="grid grid-cols-3 gap-1 bg-slate-900 p-1 rounded-xl text-xs font-bold">
+        <button id="vtab-pin" onclick="switchVerifyTab('pin')" class="py-2 rounded-lg accent-bg text-slate-950">암호 입력</button>
+        <button id="vtab-zone" onclick="switchVerifyTab('zone')" class="py-2 rounded-lg text-slate-400">구역 체크인</button>
+        <button id="vtab-photo" onclick="switchVerifyTab('photo')" class="py-2 rounded-lg text-slate-400">사진 인증</button>
+      </div>
+
+      <!-- 탭 1: 암호(PIN) -->
+      <div id="vpanel-pin" class="space-y-3">
+        <input id="verify-pin-input" type="text" maxlength="4" inputmode="numeric" placeholder="4자리 PIN"
+          class="w-full text-center font-mono-tech text-2xl tracking-[0.4em] py-3 rounded-xl bg-slate-900 border border-slate-700 text-white focus:outline-none focus:border-emerald-400" />
+        <div id="verify-pin-msg" class="text-xs text-center font-bold h-4"></div>
+        <button onclick="submitPinProof()" class="w-full py-3 rounded-xl accent-bg text-slate-950 font-black text-sm">암호 인증 제출</button>
+      </div>
+
+      <!-- 탭 2: 구역 체크인 -->
+      <div id="vpanel-zone" class="hidden space-y-2.5">
+        <div class="text-xs text-slate-400">도착한 구역을 선택해 본부로 체크인 보고를 보냅니다.</div>
+        <div id="verify-zone-grid" class="grid grid-cols-2 gap-2"></div>
+      </div>
+
+      <!-- 탭 3: 사진 인증 (Canvas 리사이징 압축) -->
+      <div id="vpanel-photo" class="hidden space-y-3">
+        <label class="block w-full py-6 rounded-2xl border-2 border-dashed border-slate-700 bg-slate-900/70 text-center cursor-pointer hover:border-slate-500">
+          <span class="text-3xl block mb-1">📸</span>
+          <span id="verify-photo-label" class="text-xs font-bold text-slate-200">카메라 촬영 또는 사진 선택</span>
+          <input id="verify-photo-input" type="file" accept="image/*" capture="environment" class="hidden" onchange="handlePhotoCapture(event)" />
+        </label>
+        <div id="verify-photo-preview-wrap" class="hidden rounded-xl overflow-hidden border border-slate-700 bg-black flex justify-center max-h-40">
+          <img id="verify-photo-preview" class="max-h-40 object-contain" alt="미리보기" />
+        </div>
+        <button onclick="submitPhotoProof()" class="w-full py-3 rounded-xl accent-bg text-slate-950 font-black text-sm">본부로 사진 인증 전송</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 컨테이너 -->
+  <div id="toast-box" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-xs"></div>
+
+  <script>
+    /* =========================================================================
+     * 1. 상수 및 테마 설정
+     * ========================================================================= */
+    const ICE_SERVERS = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' }
+    ];
+
+    const ZONES = [
+      { name: '1층 로비', x: -0.48, y: 0.38 },
+      { name: '강당 중앙', x: 0.05, y: 0.05 },
+      { name: '2층 복도', x: 0.45, y: -0.40 },
+      { name: '계단실', x: -0.35, y: -0.42 },
+      { name: '보급 구역', x: 0.42, y: 0.42 }
+    ];
+
+    const THEMES = {
+      spy: {
+        key: 'spy',
+        label: '첩보전 (SPY OPS)',
+        accent: '#10b981',
+        accentRgb: '16, 185, 129',
+        role: '요원',
+        hq: '본부',
+        missionLabel: '기밀 지령',
+        enemy: '적 요원',
+        presets: [
+          { title: '2층 복도 기밀 해킹', desc: '2층 복도로 이동해 암호(1234)를 입력하거나 현장 사진을 전송하세요.', sec: 180, pin: '1234', pts: 100 },
+          { title: '보급 구역 암호 회수', desc: '보급 구역에 숨겨진 암호(2026)를 해독해 본부에 보고하세요.', sec: 150, pin: '2026', pts: 150 },
+          { title: '팀 전원 위장 인증샷', desc: '적 요원에게 들키지 않고 팀원 전원 포즈 사진을 전송하세요.', sec: 120, pin: '9999', pts: 100 }
+        ]
+      },
+      zombie: {
+        key: 'zombie',
+        label: '좀비 생존 (BIOHAZARD)',
+        accent: '#f59e0b',
+        accentRgb: '245, 158, 11',
+        role: '생존자',
+        hq: '안전지대',
+        missionLabel: '백신 지령',
+        enemy: '감염체',
+        presets: [
+          { title: '백신 샘플 확보', desc: '보급 구역에서 백신 암호(3310)를 입력하거나 사진을 찍어 보내세요.', sec: 180, pin: '3310', pts: 150 },
+          { title: '안전구역 봉쇄 체크인', desc: '강당 중앙으로 이동해 구역 체크인을 완료하세요.', sec: 120, pin: '5511', pts: 100 },
+          { title: '생존자 전원 인증', desc: '팀원 전원이 무사함을 알리는 인증 사진을 전송하세요.', sec: 150, pin: '7700', pts: 100 }
+        ]
+      },
+      treasure: {
+        key: 'treasure',
+        label: '보물 쟁탈 (TREASURE)',
+        accent: '#06b6d4',
+        accentRgb: '6, 182, 212',
+        role: '탐험대',
+        hq: '선장실',
+        missionLabel: '보물 단서',
+        enemy: '라이벌',
+        presets: [
+          { title: '황금 상자 암호 해독', desc: '1층 로비 단서 암호(7744)를 입력해 보물을 선점하세요.', sec: 180, pin: '7744', pts: 150 },
+          { title: '보물 지도 조각 촬영', desc: '발견한 단서와 함께 팀 인증샷을 선장실로 보내세요.', sec: 150, pin: '4422', pts: 100 },
+          { title: '계단실 깃발 점령', desc: '계단실에 먼저 도착해 구역 체크인을 완료하세요.', sec: 120, pin: '1004', pts: 120 }
+        ]
+      }
+    };
+
+    /* =========================================================================
+     * 2. Web Audio API 합성 사운드 & iPad 오디오 잠금 해제 + 16-bit WAV 녹음기
+     * ========================================================================= */
+    const AudioSys = {
+      ctx: null,
+      enabled: true,
+
+      // iPad Safari 필수: 버튼 클릭 시 AudioContext 생성 및 무음 버퍼 재생
+      unlock() {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!this.ctx) this.ctx = new AC();
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+        try {
+          const buf = this.ctx.createBuffer(1, 1, 22050);
+          const src = this.ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(this.ctx.destination);
+          src.start(0);
+        } catch (e) {}
+      },
+
+      tone(freq, dur, type = 'sine', vol = 0.16, delay = 0) {
+        if (!this.enabled) return;
+        this.unlock();
+        if (!this.ctx) return;
+        const t = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(vol, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + dur);
+      },
+
+      squelch(isEnd = false) {
+        if (!this.enabled) return;
+        this.unlock();
+        if (!this.ctx) return;
+        const len = Math.floor(this.ctx.sampleRate * 0.11);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const ch = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * 0.28;
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buf;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1900;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.2, this.ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.008, this.ctx.currentTime + 0.11);
+        noise.connect(bp); bp.connect(g); g.connect(this.ctx.destination);
+        noise.start();
+
+        if (isEnd) {
+          this.tone(1040, 0.06, 'square', 0.1, 0.04);
+          this.tone(1480, 0.08, 'square', 0.1, 0.11);
+        } else {
+          this.tone(880, 0.07, 'triangle', 0.12, 0.02);
+        }
+      },
+
+      sonar() {
+        this.tone(1320, 0.35, 'sine', 0.16, 0);
+        this.tone(1760, 0.25, 'sine', 0.07, 0.09);
+      },
+
+      siren() {
+        this.tone(760, 0.16, 'sawtooth', 0.14, 0);
+        this.tone(540, 0.16, 'sawtooth', 0.14, 0.17);
+        this.tone(760, 0.16, 'sawtooth', 0.14, 0.34);
+        this.tone(540, 0.20, 'sawtooth', 0.14, 0.51);
+      },
+
+      redAlertBeep() {
+        for (let i = 0; i < 6; i++) {
+          this.tone(920, 0.12, 'sawtooth', 0.15, i * 0.22);
+        }
+      },
+
+      victory() {
+        this.tone(523.25, 0.11, 'triangle', 0.16, 0);
+        this.tone(659.25, 0.11, 'triangle', 0.16, 0.11);
+        this.tone(783.99, 0.11, 'triangle', 0.16, 0.22);
+        this.tone(1046.5, 0.32, 'triangle', 0.18, 0.33);
+      },
+
+      quickBeep() {
+        this.tone(1120, 0.07, 'sine', 0.14, 0);
+        this.tone(1520, 0.09, 'sine', 0.14, 0.08);
+      },
+
+      playWavBase64(b64, onEnd) {
+        if (!this.enabled) { if (onEnd) onEnd(); return; }
+        this.squelch(false);
+        setTimeout(() => {
+          const audio = new Audio('data:audio/wav;base64,' + b64);
+          audio.onended = () => {
+            this.squelch(true);
+            if (onEnd) onEnd();
+          };
+          audio.onerror = () => { if (onEnd) onEnd(); };
+          audio.play().catch(() => { if (onEnd) onEnd(); });
+        }, 120);
+      }
+    };
+
+    // 크로스브라우저(Safari/iPad <-> Chrome) 100% 호환 16-bit PCM WAV 녹음기 (11025Hz Mono)
+    const WavRecorder = {
+      stream: null,
+      source: null,
+      processor: null,
+      chunks: [],
+      sampleRate: 44100,
+      recording: false,
+      maxTimer: null,
+
+      async start(onAutoStop) {
+        if (this.recording) return false;
+        AudioSys.unlock();
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('이 브라우저에서는 마이크 녹음을 지원하지 않습니다. 퀵 시그널을 사용하세요.', 'danger');
+          return false;
+        }
+        try {
+          this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const ctx = AudioSys.ctx;
+          this.sampleRate = ctx.sampleRate;
+          this.source = ctx.createMediaStreamSource(this.stream);
+          this.processor = ctx.createScriptProcessor(4096, 1, 1);
+          this.chunks = [];
+          this.processor.onaudioprocess = (e) => {
+            if (!this.recording) return;
+            const input = e.inputBuffer.getChannelData(0);
+            this.chunks.push(new Float32Array(input));
+          };
+          this.source.connect(this.processor);
+          this.processor.connect(ctx.destination);
+          this.recording = true;
+
+          // 최대 6초 제한
+          this.maxTimer = setTimeout(() => {
+            if (this.recording && onAutoStop) onAutoStop();
+          }, 6000);
+          return true;
+        } catch (err) {
+          showToast('마이크 권한이 거부되었습니다. 퀵 시그널/텍스트 무전을 사용하세요.', 'danger');
+          return false;
+        }
+      },
+
+      stop() {
+        if (!this.recording) return null;
+        this.recording = false;
+        if (this.maxTimer) clearTimeout(this.maxTimer);
+        try {
+          if (this.processor) this.processor.disconnect();
+          if (this.source) this.source.disconnect();
+          if (this.stream) this.stream.getTracks().forEach(t => t.stop());
+        } catch (e) {}
+
+        if (this.chunks.length === 0) return null;
+        const totalLen = this.chunks.reduce((acc, c) => acc + c.length, 0);
+        const merged = new Float32Array(totalLen);
+        let offset = 0;
+        for (const c of this.chunks) { merged.set(c, offset); offset += c.length; }
+
+        // 11025Hz로 다운샘플링 (경량화 + 무전기 음색)
+        const targetRate = 11025;
+        const ratio = this.sampleRate / targetRate;
+        const newLen = Math.max(1, Math.floor(merged.length / ratio));
+        const down = new Float32Array(newLen);
+        for (let i = 0; i < newLen; i++) {
+          down[i] = merged[Math.floor(i * ratio)] || 0;
+        }
+
+        return this.encodeWavBase64(down, targetRate);
+      },
+
+      encodeWavBase64(samples, sampleRate) {
+        const buffer = new ArrayBuffer(44 + samples.length * 2);
+        const view = new DataView(buffer);
+        const writeStr = (off, str) => { for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)); };
+
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + samples.length * 2, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true); // PCM
+        view.setUint16(22, 1, true); // Mono
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, 'data');
+        view.setUint32(40, samples.length * 2, true);
+
+        let offset = 44;
+        for (let i = 0; i < samples.length; i++) {
+          const s = Math.max(-1, Math.min(1, samples[i]));
+          view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+          offset += 2;
+        }
+
+        const bytes = new Uint8Array(buffer);
+        let binary = '';
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+        }
+        return btoa(binary);
+      }
+    };
+
+    /* =========================================================================
+     * 3. 전역 상태
+     * ========================================================================= */
+    const App = {
+      role: null, // 'gm' | 'agent'
+      roomCode: '',
+      peer: null,
+      // GM 전용
+      conns: new Map(), // peerId -> { conn, callsign, team, online }
+      proofQueue: [],
+      // Agent 전용
+      gmConn: null,
+      callsign: '요원-01',
+      team: 'ALPHA',
+      reconnectTimer: null,
+      // 공통 동기화 상태
+      themeKey: 'spy',
+      scores: { ALPHA: 0, BRAVO: 0, CHARLIE: 0 },
+      timerSec: 1800,
+      timerRunning: false,
+      activeMission: null,
+      pings: [], // { zone, x, y, ts, label }
+      scanActiveUntil: 0,
+      scanCooldownUntil: 0,
+      redAlertUntil: 0,
+      capturedPhotoB64: null
+    };
+
+    /* =========================================================================
+     * 4. 초기화 & 유틸리티
+     * ========================================================================= */
+    function initEntry() {
+      regenerateRoomCode();
+      const params = new URLSearchParams(window.location.search);
+      const qRoom = params.get('room');
+      if (qRoom && /^\d{4}$/.test(qRoom)) {
+        document.getElementById('entry-agent-room').value = qRoom;
+      }
+      buildWaveBars('gm-wave-bars', 12);
+      buildWaveBars('agent-wave-bars', 12);
+      populateZoneSelectors();
+    }
+
+    function regenerateRoomCode() {
+      const code = String(Math.floor(1000 + Math.random() * 9000));
+      document.getElementById('entry-gm-room').value = code;
+    }
+
+    function showToast(msg, type = 'info') {
+      const box = document.getElementById('toast-box');
+      const el = document.createElement('div');
+      const cls = {
+        info: 'bg-slate-900/95 border-slate-600 text-white',
+        success: 'bg-emerald-950/95 border-emerald-500 text-emerald-200',
+        danger: 'bg-red-950/95 border-red-500 text-red-200'
+      }[type] || 'bg-slate-900 border-slate-600 text-white';
+      el.className = `px-3.5 py-2.5 rounded-xl border text-xs font-bold shadow-xl transition-opacity duration-300 ${cls}`;
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 2800);
+    }
+
+    function toggleSound() {
+      AudioSys.enabled = !AudioSys.enabled;
+      const icon = AudioSys.enabled ? '🔊' : '🔇';
+      const gmBtn = document.getElementById('gm-sound-btn');
+      const agBtn = document.getElementById('agent-sound-btn');
+      if (gmBtn) gmBtn.textContent = icon;
+      if (agBtn) agBtn.textContent = icon;
+      if (AudioSys.enabled) AudioSys.quickBeep();
+    }
+
+    function fmtTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    }
+
+    function buildWaveBars(id, count) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.innerHTML = '';
+      for (let i = 0; i < count; i++) {
+        const b = document.createElement('div');
+        b.className = 'w-1 rounded-full accent-bg opacity-30 transition-all duration-75';
+        b.style.height = '4px';
+        el.appendChild(b);
+      }
+    }
+
+    const waveTimers = {};
+    function setWaveActive(id, active) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (waveTimers[id]) clearInterval(waveTimers[id]);
+      if (!active) {
+        Array.from(el.children).forEach(b => { b.style.height = '4px'; b.classList.add('opacity-30'); });
+        return;
+      }
+      waveTimers[id] = setInterval(() => {
+        Array.from(el.children).forEach(b => {
+          b.style.height = `${Math.floor(Math.random() * 14) + 4}px`;
+          b.classList.remove('opacity-30');
+        });
+      }, 85);
+    }
+
+    function populateZoneSelectors() {
+      const gmZoneBox = document.getElementById('gm-zone-buttons');
+      gmZoneBox.innerHTML = ZONES.map(z => `
+        <button onclick="gmBroadcastZonePing('${z.name}')" class="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-white transition">
+          📍 ${z.name}
+        </button>
+      `).join('');
+
+      const agSelect = document.getElementById('agent-zone-report-select');
+      agSelect.innerHTML = ZONES.map(z => `<option value="${z.name}">${z.name}</option>`).join('');
+
+      const vGrid = document.getElementById('verify-zone-grid');
+      vGrid.innerHTML = ZONES.map(z => `
+        <button onclick="submitZoneProof('${z.name}')" class="py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white">
+          📍 ${z.name} 체크인
+        </button>
+      `).join('');
+    }
+
+    function applyTheme(key) {
+      const t = THEMES[key] || THEMES.spy;
+      App.themeKey = t.key;
+      document.documentElement.style.setProperty('--accent', t.accent);
+      document.documentElement.style.setProperty('--accent-rgb', t.accentRgb);
+
+      const mLabel = document.getElementById('agent-mission-label');
+      if (mLabel) mLabel.textContent = t.missionLabel;
+      const eTerm = document.getElementById('agent-enemy-term');
+      if (eTerm) eTerm.textContent = t.enemy;
+
+      if (App.role === 'gm') renderGmPresets();
+    }
+
+    /* =========================================================================
+     * 5. GM (진행자 통제실) 로직
+     * ========================================================================= */
+    function startAsGM() {
+      AudioSys.unlock();
+      const room = document.getElementById('entry-gm-room').value.trim();
+      if (!/^\d{4}$/.test(room)) {
+        showToast('4자리 숫자 방 코드를 입력해주세요.', 'danger');
+        return;
+      }
+      App.role = 'gm';
+      App.roomCode = room;
+
+      document.getElementById('view-entry').classList.add('hidden');
+      document.getElementById('view-gm').classList.remove('hidden');
+      document.getElementById('view-gm').classList.add('flex');
+
+      document.getElementById('gm-header-room').textContent = room;
+      document.getElementById('gm-room-big').textContent = room;
+
+      // QR 코드 생성
+      const baseUrl = window.location.href.split('?')[0];
+      const joinUrl = `${baseUrl}?room=${room}`;
+      const qrBox = document.getElementById('gm-qrcode');
+      qrBox.innerHTML = '';
+      new QRCode(qrBox, { text: joinUrl, width: 136, height: 136, colorDark: '#000000', colorLight: '#ffffff' });
+
+      applyTheme('spy');
+      renderGmScoreboard();
+      setupGmPTT();
+
+      // PeerJS 호스트 개설
+      const hostId = `tac-ops-2026-${room}`;
+      App.peer = new Peer(hostId, { config: { iceServers: ICE_SERVERS } });
+
+      App.peer.on('open', () => {
+        setGmBadge('연결됨 (호스트 가동)', 'ok');
+        addGmLog(`[SYS] 통제실 개설 완료 (방 코드: ${room})`);
+        AudioSys.quickBeep();
+      });
+
+      App.peer.on('connection', (conn) => {
+        conn.on('open', () => {
+          App.conns.set(conn.peer, { conn, callsign: '접속중...', team: 'ALPHA', online: true });
+          renderGmAgents();
+        });
+        conn.on('data', (msg) => handleGmIncoming(conn, msg));
+        conn.on('close', () => {
+          const info = App.conns.get(conn.peer);
+          if (info) {
+            info.online = false;
+            addGmLog(`[연결해제] ${info.callsign} (${info.team})`);
+            renderGmAgents();
+          }
+        });
+      });
+
+      App.peer.on('error', (err) => {
+        setGmBadge('오프라인 / 오류', 'err');
+        addGmLog(`[ERR] Peer 오류: ${err.type}`);
+        if (err.type === 'unavailable-id') {
+          showToast('이미 사용 중인 방 코드입니다. 다른 4자리 코드를 사용하세요.', 'danger');
+        }
+      });
+
+      // GM 글로벌 1초 타이머 루프
+      setInterval(() => {
+        if (App.timerRunning && App.timerSec > 0) {
+          App.timerSec--;
+          document.getElementById('gm-timer-display').textContent = fmtTime(App.timerSec);
+          if (App.timerSec % 5 === 0) gmBroadcast({ type: 'TIMER_SYNC', timerSec: App.timerSec, timerRunning: App.timerRunning });
+        }
+      }, 1000);
+    }
+
+    function setGmBadge(text, status) {
+      const el = document.getElementById('gm-conn-badge');
+      el.textContent = text;
+      el.className = status === 'ok'
+        ? 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+        : 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-500/20 text-red-300 border border-red-500/40';
+    }
+
+    function copyJoinLink() {
+      const url = `${window.location.href.split('?')[0]}?room=${App.roomCode}`;
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      showToast('참가자 입장 링크가 복사되었습니다.', 'success');
+    }
+
+    function gmBroadcast(payload, targetTeam = 'ALL') {
+      App.conns.forEach((info) => {
+        if (info.online && info.conn.open) {
+          if (targetTeam === 'ALL' || info.team === targetTeam) {
+            info.conn.send(payload);
+          }
+        }
+      });
+    }
+
+    function gmSendFullState(conn) {
+      conn.send({
+        type: 'FULL_SYNC',
+        themeKey: App.themeKey,
+        scores: App.scores,
+        timerSec: App.timerSec,
+        timerRunning: App.timerRunning,
+        activeMission: App.activeMission,
+        pings: App.pings
+      });
+    }
+
+    function handleGmIncoming(conn, msg) {
+      if (!msg || !msg.type) return;
+      const info = App.conns.get(conn.peer);
+
+      if (msg.type === 'HELLO') {
+        if (info) {
+          info.callsign = msg.callsign || '요원';
+          info.team = msg.team || 'ALPHA';
+          info.online = true;
+        }
+        renderGmAgents();
+        gmSendFullState(conn);
+        addGmLog(`[입장] ${msg.team} · ${msg.callsign} 단말기 연결됨`);
+        AudioSys.quickBeep();
+      } else if (msg.type === 'QUICK_SIGNAL') {
+        AudioSys.quickBeep();
+        addGmLog(`[퀵시그널] ${msg.team} ${msg.callsign}: ${msg.text}`);
+        addGmRadioInbox(`${msg.team} · ${msg.callsign}`, `⚡ ${msg.text}`, null);
+        // 같은 팀원에게도 중계
+        gmBroadcast({ type: 'TEXT_RADIO', from: `${msg.team} ${msg.callsign}`, text: `⚡ ${msg.text}` }, msg.team);
+      } else if (msg.type === 'VOICE_PTT') {
+        addGmLog(`[무전수신] ${msg.team} ${msg.callsign} 음성 송신`);
+        addGmRadioInbox(`${msg.team} · ${msg.callsign}`, '🎙️ 음성 무전 수신', msg.wav);
+        setWaveActive('gm-wave-bars', true);
+        AudioSys.playWavBase64(msg.wav, () => setWaveActive('gm-wave-bars', false));
+        // 같은 팀 다른 단말기에도 중계
+        App.conns.forEach((other, pid) => {
+          if (pid !== conn.peer && other.online && other.conn.open && other.team === msg.team) {
+            other.conn.send({ type: 'VOICE_RADIO', from: `${msg.callsign}`, wav: msg.wav });
+          }
+        });
+      } else if (msg.type === 'ZONE_REPORT') {
+        const z = ZONES.find(item => item.name === msg.zone) || ZONES[0];
+        const ping = { zone: z.name, x: z.x, y: z.y, ts: Date.now(), label: `${msg.callsign} 보고` };
+        App.pings.unshift(ping);
+        if (App.pings.length > 5) App.pings.pop();
+        addGmLog(`[위치보고] ${msg.team} ${msg.callsign} → ${z.name}`);
+        gmBroadcast({ type: 'RADAR_PING', ping });
+      } else if (msg.type === 'PIN_VERIFIED') {
+        const pts = msg.pts || 100;
+        gmAddScore(msg.team, pts);
+        addGmLog(`[암호성공] ${msg.team} ${msg.callsign} (+${pts} PT)`);
+        showToast(`${msg.team} 팀 암호 인증 성공! (+${pts}pt)`, 'success');
+      } else if (msg.type === 'PROOF_SUBMIT') {
+        const req = {
+          id: Date.now(),
+          peerId: conn.peer,
+          team: msg.team,
+          callsign: msg.callsign,
+          proofType: msg.proofType,
+          detail: msg.detail,
+          photo: msg.photo || null,
+          pts: msg.pts || 100
+        };
+        App.proofQueue.unshift(req);
+        renderGmProofs();
+        AudioSys.quickBeep();
+        addGmLog(`[인증요청] ${msg.team} ${msg.callsign} (${msg.proofType})`);
+        showToast(`새 인증 요청 도착 (${msg.team} · ${msg.callsign})`, 'info');
+      }
+    }
+
+    function renderGmAgents() {
+      const list = document.getElementById('gm-agents-list');
+      const arr = Array.from(App.conns.values());
+      const onlineCount = arr.filter(a => a.online).length;
+      document.getElementById('gm-agent-count').textContent = `${onlineCount}대 연결됨`;
+
+      if (arr.length === 0) {
+        list.innerHTML = `<div class="text-slate-500 text-center py-3">대기 중... 아이패드에서 입장하세요.</div>`;
+        return;
+      }
+      list.innerHTML = arr.map(a => `
+        <div class="flex items-center justify-between bg-slate-950/80 px-2.5 py-1.5 rounded-lg border border-slate-800">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full ${a.online ? 'bg-emerald-400' : 'bg-slate-600'}"></span>
+            <span class="font-bold text-white">${a.callsign}</span>
+          </div>
+          <span class="font-mono-tech text-[10px] accent-text">${a.team}</span>
+        </div>
+      `).join('');
+    }
+
+    function renderGmScoreboard() {
+      const box = document.getElementById('gm-scoreboard');
+      box.innerHTML = ['ALPHA', 'BRAVO', 'CHARLIE'].map(team => `
+        <div class="flex items-center justify-between bg-slate-950/80 px-2.5 py-2 rounded-xl border border-slate-800">
+          <span class="font-mono-tech text-xs font-bold text-white">${team}</span>
+          <div class="flex items-center gap-1.5">
+            <button onclick="gmAddScore('${team}', -50)" class="w-6 h-6 rounded bg-red-500/20 text-red-300 text-xs font-bold">-</button>
+            <span class="font-mono-tech text-sm font-extrabold accent-text w-12 text-center">${App.scores[team]}</span>
+            <button onclick="gmAddScore('${team}', 50)" class="w-6 h-6 rounded bg-emerald-500/20 text-emerald-300 text-xs font-bold">+</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function gmAddScore(team, delta) {
+      App.scores[team] = Math.max(0, (App.scores[team] || 0) + delta);
+      renderGmScoreboard();
+      gmBroadcast({ type: 'SCORES_SYNC', scores: App.scores });
+    }
+
+    function gmChangeTheme(key) {
+      applyTheme(key);
+      gmBroadcast({ type: 'THEME_SYNC', themeKey: key });
+      addGmLog(`[테마] ${THEMES[key].label} 전환 완료`);
+      showToast(`전체 단말기 테마를 [${THEMES[key].label}]로 변경했습니다.`, 'success');
+    }
+
+    function gmTimerControl(action) {
+      if (action === 'start') App.timerRunning = true;
+      if (action === 'pause') App.timerRunning = false;
+      if (action === 'reset') { App.timerRunning = false; App.timerSec = 1800; }
+      document.getElementById('gm-timer-display').textContent = fmtTime(App.timerSec);
+      gmBroadcast({ type: 'TIMER_SYNC', timerSec: App.timerSec, timerRunning: App.timerRunning });
+    }
+
+    function renderGmPresets() {
+      const box = document.getElementById('gm-preset-list');
+      const presets = THEMES[App.themeKey].presets;
+      box.innerHTML = presets.map((m, i) => `
+        <button onclick="gmDispatchPreset(${i})" class="text-left p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 transition">
+          <div class="text-xs font-bold text-white truncate">${m.title}</div>
+          <div class="text-[10px] font-mono-tech accent-text mt-1">+${m.pts}PT · PIN ${m.pin}</div>
+        </button>
+      `).join('');
+    }
+
+    function gmDispatchPreset(idx) {
+      const m = THEMES[App.themeKey].presets[idx];
+      gmSendMission({ ...m, id: Date.now() });
+    }
+
+    function gmSendCustomMission() {
+      const title = document.getElementById('gm-m-title').value.trim() || '긴급 돌발 지령';
+      const desc = document.getElementById('gm-m-desc').value.trim() || '제한 시간 내 현장에서 미션을 완료하고 인증하세요.';
+      const sec = parseInt(document.getElementById('gm-m-sec').value, 10) || 180;
+      const pin = document.getElementById('gm-m-pin').value.trim() || '1234';
+      const pts = parseInt(document.getElementById('gm-m-pts').value, 10) || 100;
+      gmSendMission({ id: Date.now(), title, desc, sec, pin, pts });
+    }
+
+    function gmSendMission(mission) {
+      const target = document.getElementById('gm-mission-target').value;
+      App.activeMission = mission;
+      gmBroadcast({ type: 'NEW_MISSION', mission }, target);
+      addGmLog(`[지령발송→${target}] ${mission.title} (PIN: ${mission.pin})`);
+      showToast(`지령 발송 완료 (${target})`, 'success');
+    }
+
+    function renderGmProofs() {
+      const box = document.getElementById('gm-proof-list');
+      document.getElementById('gm-proof-count').textContent = `대기 ${App.proofQueue.length}건`;
+      if (App.proofQueue.length === 0) {
+        box.innerHTML = `<div class="text-xs text-slate-500 text-center py-5 bg-slate-950/50 rounded-xl border border-dashed border-slate-800">대기 중인 인증 요청이 없습니다.</div>`;
+        return;
+      }
+      box.innerHTML = App.proofQueue.map(p => `
+        <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-3">
+          ${p.photo ? `<img src="${p.photo}" class="w-16 h-16 object-cover rounded-lg border border-slate-700 shrink-0" />` : `<div class="w-16 h-16 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center text-xl shrink-0">📍</div>`}
+          <div class="min-w-0 flex-1">
+            <div class="text-xs font-bold text-white truncate">${p.team} · ${p.callsign}</div>
+            <div class="text-[11px] text-slate-400 truncate">${p.proofType}: ${p.detail}</div>
+            <div class="flex gap-1.5 mt-1.5">
+              <button onclick="gmResolveProof(${p.id}, true)" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold">✅ 승인 (+${p.pts}pt)</button>
+              <button onclick="gmResolveProof(${p.id}, false)" class="px-2.5 py-1 rounded-lg bg-red-600/80 hover:bg-red-500 text-white text-[11px] font-bold">❌ 반려</button>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function gmResolveProof(id, approved) {
+      const idx = App.proofQueue.findIndex(x => x.id === id);
+      if (idx === -1) return;
+      const item = App.proofQueue.splice(idx, 1)[0];
+      renderGmProofs();
+
+      if (approved) {
+        gmAddScore(item.team, item.pts);
+        addGmLog(`[승인] ${item.team} ${item.callsign} (+${item.pts}PT)`);
+      } else {
+        addGmLog(`[반려] ${item.team} ${item.callsign} 인증 반려됨`);
+      }
+      const targetConn = App.conns.get(item.peerId);
+      if (targetConn && targetConn.conn.open) {
+        targetConn.conn.send({ type: 'PROOF_RESULT', approved, pts: item.pts, detail: item.detail });
+      }
+    }
+
+    function gmBroadcastZonePing(zoneName) {
+      const z = ZONES.find(item => item.name === zoneName) || ZONES[0];
+      const ping = { zone: z.name, x: z.x, y: z.y, ts: Date.now(), label: '신호 포착!' };
+      App.pings.unshift(ping);
+      if (App.pings.length > 5) App.pings.pop();
+      gmBroadcast({ type: 'RADAR_PING', ping });
+      addGmLog(`[레이더핑] ${z.name} 신호 포착 브로드캐스트`);
+      AudioSys.sonar();
+    }
+
+    function gmTriggerRedAlert() {
+      gmBroadcast({ type: 'RED_ALERT' });
+      addGmLog(`[경보] 전 단말기 적 근접 경보 발동!`);
+      AudioSys.redAlertBeep();
+    }
+
+    function gmResetScanCooldown() {
+      gmBroadcast({ type: 'RESET_COOLDOWN' });
+      addGmLog(`[레이더] 전 단말기 스캔 쿨타임 초기화`);
+      showToast('모든 단말기의 스캔 쿨타임을 초기화했습니다.', 'success');
+    }
+
+    function gmSendTextBroadcast() {
+      const input = document.getElementById('gm-text-radio');
+      const text = input.value.trim();
+      if (!text) return;
+      gmBroadcast({ type: 'TEXT_RADIO', from: THEMES[App.themeKey].hq, text });
+      addGmLog(`[본부무전] ${text}`);
+      addGmRadioInbox(THEMES[App.themeKey].hq, text, null);
+      input.value = '';
+      AudioSys.squelch(true);
+    }
+
+    function setupGmPTT() {
+      const btn = document.getElementById('gm-ptt-btn');
+      const lbl = document.getElementById('gm-ptt-label');
+      const stopAndSend = () => {
+        if (!WavRecorder.recording) return;
+        btn.classList.remove('active-tx');
+        lbl.textContent = '꾹 눌러서 본부 전체 무전 (최대 6초)';
+        setWaveActive('gm-wave-bars', false);
+        const wav = WavRecorder.stop();
+        AudioSys.squelch(true);
+        if (wav) {
+          gmBroadcast({ type: 'VOICE_RADIO', from: THEMES[App.themeKey].hq, wav });
+          addGmLog(`[본부음성] 전체 단말기로 음성 무전 송신 완료`);
+        }
+      };
+      btn.addEventListener('pointerdown', async (e) => {
+        e.preventDefault();
+        const ok = await WavRecorder.start(stopAndSend);
+        if (ok) {
+          btn.classList.add('active-tx');
+          lbl.textContent = '🔴 송신 중... (떼면 발송)';
+          AudioSys.squelch(false);
+          setWaveActive('gm-wave-bars', true);
+        }
+      });
+      btn.addEventListener('pointerup', stopAndSend);
+      btn.addEventListener('pointercancel', stopAndSend);
+      btn.addEventListener('pointerleave', stopAndSend);
+    }
+
+    function addGmLog(text) {
+      const box = document.getElementById('gm-activity-log');
+      const t = new Date().toTimeString().slice(3, 8);
+      const div = document.createElement('div');
+      div.className = 'text-slate-200';
+      div.textContent = `[${t}] ${text}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function addGmRadioInbox(sender, text, wavB64) {
+      const box = document.getElementById('gm-radio-inbox');
+      if (box.querySelector('.text-slate-500')) box.innerHTML = '';
+      const row = document.createElement('div');
+      row.className = 'p-2 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between gap-2';
+      row.innerHTML = `<div class="min-w-0"><div class="text-[10px] font-bold accent-text">${sender}</div><div class="text-xs text-white truncate">${text}</div></div>`;
+      if (wavB64) {
+        const playBtn = document.createElement('button');
+        playBtn.className = 'shrink-0 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-white';
+        playBtn.textContent = '▶ 재생';
+        playBtn.onclick = () => {
+          setWaveActive('gm-wave-bars', true);
+          AudioSys.playWavBase64(wavB64, () => setWaveActive('gm-wave-bars', false));
+        };
+        row.appendChild(playBtn);
+      }
+      box.prepend(row);
+    }
+
+    /* =========================================================================
+     * 6. Agent (참가자 단말기) 로직
+     * ========================================================================= */
+    function startAsAgent() {
+      AudioSys.unlock();
+      const room = document.getElementById('entry-agent-room').value.trim();
+      const team = document.getElementById('entry-agent-team').value;
+      const callsign = document.getElementById('entry-agent-callsign').value.trim() || '요원-01';
+      if (!/^\d{4}$/.test(room)) {
+        showToast('4자리 숫자 방 코드를 입력해주세요.', 'danger');
+        return;
+      }
+
+      App.role = 'agent';
+      App.roomCode = room;
+      App.team = team;
+      App.callsign = callsign;
+
+      document.getElementById('view-entry').classList.add('hidden');
+      document.getElementById('view-agent').classList.remove('hidden');
+      document.getElementById('view-agent').classList.add('flex');
+
+      document.getElementById('agent-team-badge').textContent = team;
+      document.getElementById('agent-callsign-label').textContent = callsign;
+
+      setupAgentPTT();
+      initAgentRadar();
+      connectToGM();
+
+      // 1초 타이머 & 쿨타임 바 갱신
+      setInterval(() => {
+        if (App.timerRunning && App.timerSec > 0) {
+          App.timerSec--;
+          document.getElementById('agent-timer').textContent = fmtTime(App.timerSec);
+        }
+        if (App.activeMission && App.activeMission.sec > 0) {
+          App.activeMission.sec--;
+          document.getElementById('agent-mission-timer').textContent = fmtTime(App.activeMission.sec);
+        }
+        updateAgentScanUI();
+      }, 1000);
+    }
+
+    function setAgentConnStatus(text, state) {
+      const dot = document.getElementById('agent-conn-dot');
+      const lbl = document.getElementById('agent-conn-text');
+      lbl.textContent = text;
+      dot.className = state === 'ok'
+        ? 'w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0'
+        : state === 'warn'
+        ? 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0'
+        : 'w-2.5 h-2.5 rounded-full bg-red-500 shrink-0';
+    }
+
+    function connectToGM() {
+      setAgentConnStatus('본부 연결 시도 중...', 'warn');
+      if (App.peer) { try { App.peer.destroy(); } catch (e) {} }
+
+      App.peer = new Peer(undefined, { config: { iceServers: ICE_SERVERS } });
+      App.peer.on('open', () => {
+        const hostId = `tac-ops-2026-${App.roomCode}`;
+        const conn = App.peer.connect(hostId, { reliable: true });
+        App.gmConn = conn;
+
+        conn.on('open', () => {
+          setAgentConnStatus(`연결됨 (방 ${App.roomCode})`, 'ok');
+          conn.send({ type: 'HELLO', callsign: App.callsign, team: App.team });
+          AudioSys.quickBeep();
+          showToast('진행자 통제실과 연결되었습니다!', 'success');
+        });
+
+        conn.on('data', handleAgentIncoming);
+
+        conn.on('close', () => {
+          setAgentConnStatus('재연결 시도 중...', 'warn');
+          clearTimeout(App.reconnectTimer);
+          App.reconnectTimer = setTimeout(connectToGM, 3000);
+        });
+      });
+
+      App.peer.on('error', () => {
+        setAgentConnStatus('오프라인 (재시도 중)', 'err');
+        clearTimeout(App.reconnectTimer);
+        App.reconnectTimer = setTimeout(connectToGM, 3500);
+      });
+    }
+
+    function agentSend(payload) {
+      if (App.gmConn && App.gmConn.open) {
+        App.gmConn.send(payload);
+        return true;
+      }
+      showToast('통제실과 연결되지 않았습니다.', 'danger');
+      return false;
+    }
+
+    function handleAgentIncoming(msg) {
+      if (!msg || !msg.type) return;
+
+      if (msg.type === 'FULL_SYNC') {
+        applyTheme(msg.themeKey);
+        App.scores = msg.scores || App.scores;
+        App.timerSec = msg.timerSec ?? App.timerSec;
+        App.timerRunning = !!msg.timerRunning;
+        App.pings = msg.pings || [];
+        document.getElementById('agent-score').textContent = App.scores[App.team] || 0;
+        document.getElementById('agent-timer').textContent = fmtTime(App.timerSec);
+        if (msg.activeMission) setAgentMission(msg.activeMission, false);
+      } else if (msg.type === 'THEME_SYNC') {
+        applyTheme(msg.themeKey);
+        AudioSys.quickBeep();
+      } else if (msg.type === 'SCORES_SYNC') {
+        App.scores = msg.scores;
+        document.getElementById('agent-score').textContent = App.scores[App.team] || 0;
+      } else if (msg.type === 'TIMER_SYNC') {
+        App.timerSec = msg.timerSec;
+        App.timerRunning = msg.timerRunning;
+        document.getElementById('agent-timer').textContent = fmtTime(App.timerSec);
+      } else if (msg.type === 'NEW_MISSION') {
+        setAgentMission(msg.mission, true);
+      } else if (msg.type === 'RADAR_PING') {
+        App.pings.unshift(msg.ping);
+        if (App.pings.length > 5) App.pings.pop();
+        document.getElementById('agent-radar-intel').textContent = `${msg.ping.zone} · ${msg.ping.label}`;
+        AudioSys.sonar();
+        if (navigator.vibrate) navigator.vibrate(100);
+      } else if (msg.type === 'RED_ALERT') {
+        App.redAlertUntil = Date.now() + 5000;
+        document.getElementById('view-agent').classList.add('red-alert-screen');
+        document.getElementById('agent-red-alert-badge').classList.remove('hidden');
+        document.getElementById('agent-radar-mode-badge').textContent = '⚠️ 근접 경보 발령';
+        AudioSys.redAlertBeep();
+        if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
+        setTimeout(() => {
+          document.getElementById('view-agent').classList.remove('red-alert-screen');
+          document.getElementById('agent-red-alert-badge').classList.add('hidden');
+          document.getElementById('agent-radar-mode-badge').textContent = '실내 구역 핑 모드';
+        }, 5000);
+      } else if (msg.type === 'RESET_COOLDOWN') {
+        App.scanCooldownUntil = 0;
+        updateAgentScanUI();
+        showToast('레이더 스캔 쿨타임이 초기화되었습니다!', 'success');
+      } else if (msg.type === 'TEXT_RADIO') {
+        document.getElementById('agent-last-comms').textContent = `[${msg.from}] ${msg.text}`;
+        AudioSys.squelch(true);
+        showToast(`[무전] ${msg.from}: ${msg.text}`, 'info');
+      } else if (msg.type === 'VOICE_RADIO') {
+        document.getElementById('agent-last-comms').textContent = `[🎙️ ${msg.from}] 음성 무전 수신 중...`;
+        setWaveActive('agent-wave-bars', true);
+        AudioSys.playWavBase64(msg.wav, () => {
+          setWaveActive('agent-wave-bars', false);
+          document.getElementById('agent-last-comms').textContent = `[${msg.from}] 음성 무전 수신 완료`;
+        });
+      } else if (msg.type === 'PROOF_RESULT') {
+        if (msg.approved) {
+          AudioSys.victory();
+          showToast(`인증 승인 완료! (+${msg.pts} PT 획득)`, 'success');
+        } else {
+          AudioSys.redAlertBeep();
+          showToast(`인증이 반려되었습니다. 다시 시도하세요.`, 'danger');
+        }
+      }
+    }
+
+    function setAgentMission(m, urgent) {
+      App.activeMission = { ...m };
+      document.getElementById('agent-mission-title').textContent = m.title;
+      document.getElementById('agent-mission-timer').textContent = fmtTime(m.sec);
+      if (urgent) {
+        const strip = document.getElementById('agent-mission-strip');
+        strip.classList.remove('mission-flash');
+        void strip.offsetWidth;
+        strip.classList.add('mission-flash');
+        AudioSys.siren();
+        if (navigator.vibrate) navigator.vibrate([180, 80, 180]);
+        showToast(`🚨 새 지령 도착: ${m.title}`, 'info');
+      }
+    }
+
+    function agentStartScan() {
+      const now = Date.now();
+      if (now < App.scanCooldownUntil) return;
+      App.scanActiveUntil = now + 8000;
+      App.scanCooldownUntil = now + 23000; // 8초 활성 + 15초 쿨타임
+      AudioSys.sonar();
+      updateAgentScanUI();
+    }
+
+    function updateAgentScanUI() {
+      const now = Date.now();
+      const btn = document.getElementById('agent-scan-btn');
+      const txt = document.getElementById('agent-scan-text');
+      const bar = document.getElementById('agent-scan-bar');
+      if (!btn) return;
+
+      if (now < App.scanActiveUntil) {
+        const rem = Math.ceil((App.scanActiveUntil - now) / 1000);
+        txt.textContent = `📡 스캔 중 (${rem}s)`;
+        bar.style.width = `${((App.scanActiveUntil - now) / 8000) * 100}%`;
+        btn.disabled = true;
+      } else if (now < App.scanCooldownUntil) {
+        const rem = Math.ceil((App.scanCooldownUntil - now) / 1000);
+        txt.textContent = `쿨타임 대기 (${rem}s)`;
+        bar.style.width = `${((App.scanCooldownUntil - now) / 15000) * 100}%`;
+        btn.disabled = true;
+      } else {
+        txt.textContent = '📡 스캔 시작';
+        bar.style.width = '0%';
+        btn.disabled = false;
+      }
+    }
+
+    function agentReportZone() {
+      const zone = document.getElementById('agent-zone-report-select').value;
+      if (agentSend({ type: 'ZONE_REPORT', zone, callsign: App.callsign, team: App.team })) {
+        AudioSys.quickBeep();
+        showToast(`[${zone}] 위치 보고 완료`, 'success');
+      }
+    }
+
+    function agentSendQuick(text) {
+      if (agentSend({ type: 'QUICK_SIGNAL', text, callsign: App.callsign, team: App.team })) {
+        AudioSys.quickBeep();
+        document.getElementById('agent-last-comms').textContent = `[송신] ⚡ ${text}`;
+        if (navigator.vibrate) navigator.vibrate(60);
+      }
+    }
+
+    function setupAgentPTT() {
+      const btn = document.getElementById('agent-ptt-btn');
+      const lbl = document.getElementById('agent-ptt-label');
+      const stopAndSend = () => {
+        if (!WavRecorder.recording) return;
+        btn.classList.remove('active-tx');
+        lbl.textContent = '꾹 눌러서 무전 (최대 6초)';
+        setWaveActive('agent-wave-bars', false);
+        const wav = WavRecorder.stop();
+        AudioSys.squelch(true);
+        if (wav) {
+          agentSend({ type: 'VOICE_PTT', callsign: App.callsign, team: App.team, wav });
+          document.getElementById('agent-last-comms').textContent = `[송신] 🎙️ 음성 무전 발송 완료`;
+        }
+      };
+      btn.addEventListener('pointerdown', async (e) => {
+        e.preventDefault();
+        const ok = await WavRecorder.start(stopAndSend);
+        if (ok) {
+          btn.classList.add('active-tx');
+          lbl.textContent = '🔴 송신 중... (말하세요)';
+          AudioSys.squelch(false);
+          setWaveActive('agent-wave-bars', true);
+        }
+      });
+      btn.addEventListener('pointerup', stopAndSend);
+      btn.addEventListener('pointercancel', stopAndSend);
+      btn.addEventListener('pointerleave', stopAndSend);
+    }
+
+    /* =========================================================================
+     * 7. Agent 원형 레이더 캔버스 렌더링
+     * ========================================================================= */
+    let radarCtx = null;
+    let sweepAng = 0;
+
+    function initAgentRadar() {
+      const canvas = document.getElementById('agent-radar-canvas');
+      radarCtx = canvas.getContext('2d');
+      const resize = () => {
+        const rect = canvas.parentElement.getBoundingClientRect();
+        const size = Math.max(180, Math.floor(Math.min(rect.width, rect.height)));
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = size * dpr;
+        canvas.height = size * dpr;
+        radarCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      };
+      resize();
+      window.addEventListener('resize', resize);
+
+      const loop = () => {
+        if (App.role !== 'agent') return;
+        const size = canvas.width / (window.devicePixelRatio || 1);
+        const cx = size / 2, cy = size / 2, r = size * 0.46;
+        const now = Date.now();
+        const scanning = now < App.scanActiveUntil;
+        const redAlert = now < App.redAlertUntil;
+        const rgb = redAlert ? '239, 68, 68' : THEMES[App.themeKey].accentRgb;
+
+        radarCtx.clearRect(0, 0, size, size);
+        radarCtx.beginPath();
+        radarCtx.arc(cx, cy, r, 0, Math.PI * 2);
+        radarCtx.fillStyle = 'rgba(4, 9, 15, 0.94)';
+        radarCtx.fill();
+
+        [0.33, 0.66, 1].forEach(ratio => {
+          radarCtx.beginPath();
+          radarCtx.arc(cx, cy, r * ratio, 0, Math.PI * 2);
+          radarCtx.strokeStyle = `rgba(${rgb}, ${ratio === 1 ? 0.6 : 0.22})`;
+          radarCtx.lineWidth = ratio === 1 ? 1.5 : 1;
+          radarCtx.stroke();
+        });
+
+        radarCtx.strokeStyle = `rgba(${rgb}, 0.18)`;
+        radarCtx.beginPath();
+        radarCtx.moveTo(cx - r, cy); radarCtx.lineTo(cx + r, cy);
+        radarCtx.moveTo(cx, cy - r); radarCtx.lineTo(cx, cy + r);
+        radarCtx.stroke();
+
+        // 회전 스캔 빔
+        sweepAng = (sweepAng + (scanning || redAlert ? 0.06 : 0.025)) % (Math.PI * 2);
+        radarCtx.save();
+        radarCtx.translate(cx, cy);
+        radarCtx.rotate(sweepAng);
+        radarCtx.beginPath();
+        radarCtx.moveTo(0, 0);
+        radarCtx.arc(0, 0, r, -0.55, 0);
+        radarCtx.closePath();
+        radarCtx.fillStyle = `rgba(${rgb}, ${scanning ? 0.32 : 0.14})`;
+        radarCtx.fill();
+        radarCtx.beginPath();
+        radarCtx.moveTo(0, 0); radarCtx.lineTo(r, 0);
+        radarCtx.strokeStyle = `rgba(${rgb}, 0.95)`;
+        radarCtx.lineWidth = 2;
+        radarCtx.stroke();
+        radarCtx.restore();
+
+        // 핑 블립 표시
+        App.pings.forEach((p, idx) => {
+          const age = (now - p.ts) / 1000;
+          const alpha = Math.max(0.2, 1 - age / 90 - idx * 0.15);
+          const bx = cx + p.x * r, by = cy + p.y * r;
+          const pulse = (Math.sin(now / 200 + idx) + 1) * 4;
+
+          radarCtx.beginPath();
+          radarCtx.arc(bx, by, 5 + pulse, 0, Math.PI * 2);
+          radarCtx.strokeStyle = `rgba(${rgb}, ${alpha * 0.65})`;
+          radarCtx.stroke();
+
+          radarCtx.beginPath();
+          radarCtx.arc(bx, by, 4, 0, Math.PI * 2);
+          radarCtx.fillStyle = `rgba(${rgb}, ${alpha})`;
+          radarCtx.fill();
+
+          radarCtx.font = 'bold 10px "Noto Sans KR", sans-serif';
+          radarCtx.fillStyle = `rgba(255,255,255,${alpha})`;
+          radarCtx.fillText(p.zone, bx + 7, by + 3);
+        });
+
+        // 중앙 내 위치
+        radarCtx.beginPath();
+        radarCtx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+        radarCtx.fillStyle = '#ffffff';
+        radarCtx.fill();
+
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    }
+
+    /* =========================================================================
+     * 8. Agent 지령 인증 모달 (PIN / 구역 체크인 / 사진 압축 전송)
+     * ========================================================================= */
+    function openVerifyModal() {
+      const m = App.activeMission || { title: '본부 지령 대기 중', desc: '진행자 통제실에서 지령을 발송하면 여기에 표시됩니다.', pin: '1234', pts: 100 };
+      document.getElementById('modal-mission-title').textContent = `${m.title} (+${m.pts} PT)`;
+      document.getElementById('modal-mission-desc').textContent = m.desc;
+      document.getElementById('verify-pin-input').value = '';
+      document.getElementById('verify-pin-msg').textContent = '';
+      switchVerifyTab('pin');
+      document.getElementById('verify-modal').classList.remove('hidden');
+    }
+
+    function closeVerifyModal() {
+      document.getElementById('verify-modal').classList.add('hidden');
+    }
+
+    function switchVerifyTab(tab) {
+      ['pin', 'zone', 'photo'].forEach(t => {
+        document.getElementById(`vpanel-${t}`).classList.toggle('hidden', t !== tab);
+        document.getElementById(`vtab-${t}`).className = t === tab
+          ? 'py-2 rounded-lg accent-bg text-slate-950'
+          : 'py-2 rounded-lg text-slate-400';
+      });
+    }
+
+    function submitPinProof() {
+      const val = document.getElementById('verify-pin-input').value.trim();
+      const targetPin = (App.activeMission && App.activeMission.pin) || '1234';
+      const msgEl = document.getElementById('verify-pin-msg');
+      if (val === targetPin) {
+        const pts = (App.activeMission && App.activeMission.pts) || 100;
+        agentSend({ type: 'PIN_VERIFIED', team: App.team, callsign: App.callsign, pts });
+        AudioSys.victory();
+        closeVerifyModal();
+        showToast(`암호 해독 성공! (+${pts} PT)`, 'success');
+      } else {
+        msgEl.textContent = '❌ 암호가 일치하지 않습니다.';
+        msgEl.className = 'text-xs text-center font-bold h-4 text-red-400';
+        AudioSys.redAlertBeep();
+      }
+    }
+
+    function submitZoneProof(zoneName) {
+      const pts = (App.activeMission && App.activeMission.pts) || 100;
+      if (agentSend({ type: 'PROOF_SUBMIT', team: App.team, callsign: App.callsign, proofType: '구역 체크인', detail: zoneName, pts })) {
+        AudioSys.quickBeep();
+        closeVerifyModal();
+        showToast(`[${zoneName}] 체크인 요청을 본부로 전송했습니다.`, 'info');
+      }
+    }
+
+    function handlePhotoCapture(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      document.getElementById('verify-photo-label').textContent = file.name;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          // PeerJS 전송 안정성을 위해 최대 480px JPEG 0.65 압축
+          const maxDim = 480;
+          let w = img.width, h = img.height;
+          if (w > h && w > maxDim) { h = Math.round(h * maxDim / w); w = maxDim; }
+          else if (h >= w && h > maxDim) { w = Math.round(w * maxDim / h); h = maxDim; }
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          App.capturedPhotoB64 = canvas.toDataURL('image/jpeg', 0.65);
+          document.getElementById('verify-photo-preview').src = App.capturedPhotoB64;
+          document.getElementById('verify-photo-preview-wrap').classList.remove('hidden');
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function submitPhotoProof() {
+      if (!App.capturedPhotoB64) {
+        showToast('먼저 사진을 촬영하거나 선택해주세요.', 'danger');
+        return;
+      }
+      const pts = (App.activeMission && App.activeMission.pts) || 100;
+      const detail = (App.activeMission && App.activeMission.title) || '현장 인증샷';
+      if (agentSend({ type: 'PROOF_SUBMIT', team: App.team, callsign: App.callsign, proofType: '사진 인증', detail, photo: App.capturedPhotoB64, pts })) {
+        AudioSys.quickBeep();
+        App.capturedPhotoB64 = null;
+        document.getElementById('verify-photo-preview-wrap').classList.add('hidden');
+        closeVerifyModal();
+        showToast('사진 인증을 본부로 전송했습니다! 승인을 기다리세요.', 'success');
+      }
+    }
+
+    window.onload = initEntry;
+  </script>
+</body>
+</html>
